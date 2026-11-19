@@ -43,3 +43,22 @@ def patch_cypher_version(driver: neo4j.Driver, version: str) -> None:
         return original(query, *args, **kwargs)
 
     driver.execute_query = execute_query  # type: ignore[method-assign]
+
+
+_RUN_INPUTS = ("query", "parameters")
+
+
+def check_runtime_parameters(runtime_parameters: list[str]) -> None:
+    """
+    Reject runtime parameter names that clash with ``run(query, parameters)``.
+
+    Haystack does not allow dynamic input sockets with the same name as a ``run`` argument (it raises an unclear
+    "cannot override the parameters of the 'run' method" error), so fail early and say what to do instead.
+    """
+    clashes = [name for name in runtime_parameters if name in _RUN_INPUTS]
+    if clashes:
+        msg = (
+            f"runtime_parameters can't be named {clashes}: 'query' and 'parameters' are already inputs of run(). "
+            "Rename the Cypher parameter (e.g. $search_query) or pass it inside `parameters`."
+        )
+        raise ValueError(msg)

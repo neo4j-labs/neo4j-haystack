@@ -122,3 +122,34 @@ def test_client_does_not_connect_on_creation():
     # Unreachable host: creating the client must still work (the driver connects on the first query).
     client = Neo4jClient(Neo4jClientConfig(url="bolt://unreachable.invalid:7687"))
     client.close_driver()
+
+
+# ---------------------------------------------------------------------------------------------------- issue #6
+# https://github.com/prosto/neo4j-haystack/issues/6: custom auth tokens (e.g. AWS Neptune IAM / SigV4).
+
+
+def test_connection_failure_raises_neo4j_client_error():
+    # The community package raised "TypeError: Neo4jClientError() takes no keyword arguments" here.
+    from haystack_integrations.common.neo4j.errors import Neo4jClientError
+
+    client = Neo4jClient(Neo4jClientConfig(url="bolt://localhost:1", auth=basic_auth("user", "pw")))
+    with pytest.raises(Neo4jClientError, match="Could not connect"):
+        client.verify_connectivity()
+    client.close_driver()
+
+
+def test_failed_store_init_has_no_attribute_error_on_cleanup(monkeypatch):
+    # The community package hid the real error behind "AttributeError: ... has no attribute 'neo4j_client'"
+    # raised from __del__.
+    import gc
+    import sys
+
+    from haystack_integrations.document_stores.neo4j import Neo4jDocumentStore
+
+    unraisable = []
+    monkeypatch.setattr(sys, "unraisablehook", unraisable.append)
+    monkeypatch.delenv("NEO4J_USERNAME")
+    with pytest.raises(ValueError, match="credentials are missing"):
+        Neo4jDocumentStore()
+    gc.collect()
+    assert unraisable == []

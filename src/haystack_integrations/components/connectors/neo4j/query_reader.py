@@ -15,6 +15,7 @@ from haystack import component, default_from_dict, default_to_dict
 
 from haystack_integrations.common.neo4j.client import Neo4jClient, Neo4jClientConfig
 from haystack_integrations.common.neo4j.serialization import Neo4jQueryParametersMarshaller, QueryParametersMarshaller
+from haystack_integrations.common.neo4j.utils import check_runtime_parameters
 
 logger = logging.getLogger(__name__)
 
@@ -68,6 +69,7 @@ class Neo4jQueryReader:
         self._client_config = client_config
         self._query = query
         self._runtime_parameters = runtime_parameters or []
+        check_runtime_parameters(self._runtime_parameters)
         self._verify_connectivity = verify_connectivity
         self._raise_on_failure = raise_on_failure
 

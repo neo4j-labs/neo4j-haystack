@@ -139,6 +139,14 @@ def test_sockets(neo4j_env):
     assert set(pipeline.outputs()["writer"]) == {"query_status", "error", "error_message"}
 
 
+@pytest.mark.parametrize("name", ["query", "parameters"])
+def test_runtime_parameters_cannot_shadow_run_inputs(neo4j_env, name):
+    # https://github.com/prosto/neo4j-haystack/issues/4: Haystack's error was
+    # "set_input_types() cannot override the parameters of the 'run' method"; now the message says what to do.
+    with pytest.raises(ValueError, match="already inputs of run"):
+        Neo4jQueryWriter(client_config=Neo4jClientConfig(), runtime_parameters=["year", name])
+
+
 # ---------------------------------------------------------------------------------------------------- with Neo4j
 
 

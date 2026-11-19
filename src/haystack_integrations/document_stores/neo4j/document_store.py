@@ -9,6 +9,7 @@ Ported from the community ``neo4j-haystack`` package (``neo4j_haystack.document_
 
 import copy
 import logging
+import numbers
 from collections.abc import Generator, Iterable, MutableMapping
 from itertools import islice
 from typing import Any, ClassVar
@@ -46,8 +47,9 @@ class Neo4jDocumentStore:
     {"id": "793764", "content": "Aliens and UFOs...", "embedding": [...], "title": "Alien Chronicles", "runtime": 70.0}
     ```
 
-    Nested meta dicts are flattened (``{"a": {"b": 1}}`` is stored as property ``a.b``). Lists of mixed or
-    non-primitive values can't be node properties and are skipped with a warning.
+    Nested meta dicts are flattened (``{"a": {"b": 1}}`` is stored as property ``a.b``). Number lists that mix ints
+    and floats are stored as floats. Other lists of mixed or non-primitive values can't be node properties and are
+    skipped with a warning.
 
     Filters use Haystack's filter syntax; ``meta.<key>`` and ``<key>`` both refer to the node property ``<key>``.
     Vector search runs first and filters are applied to its results (use ``expand_top_k`` to fetch more candidates).
@@ -241,7 +243,9 @@ class Neo4jDocumentStore:
             total=len(documents), disable=not self.progress_bar, unit=" docs", desc="Updating embeddings"
         ) as progress_bar:
             for document_batch in _batches(documents, batch_size):
-                only_embeddings = [{"id": doc.id, "embedding": doc.embedding} for doc in document_batch]
+                only_embeddings = [
+                    {"id": doc.id, "embedding": [float(v) for v in doc.embedding]} for doc in document_batch
+                ]
                 self.neo4j_client.update_embedding(self.node_label, self.embedding_field, only_embeddings)
                 progress_bar.update(len(document_batch))
 
@@ -431,6 +435,10 @@ class _DefaultDocumentMarshaller:
             value_seq = doc_object[prop_name]
             if not isinstance(value_seq, (list, set, tuple)) or len(value_seq) == 0:
                 continue
+            if _is_number_list(value_seq) and not all(isinstance(v, int) for v in value_seq):
+                # Neo4j lists must hold one type: [1.0, 0, 0.5] (or numpy floats) is stored as floats.
+                doc_object[prop_name] = [float(v) for v in value_seq]
+                continue
             first_value = next(iter(value_seq))
             is_simple = self._is_simple_neo4j_type(first_value)
             is_homogeneous = is_simple and all(isinstance(value, type(first_value)) for value in value_seq)
@@ -445,6 +453,10 @@ class _DefaultDocumentMarshaller:
 
     def _is_simple_neo4j_type(self, obj: Any) -> bool:
         return isinstance(obj, (bool, str, int, float, type(None), bytes))
+
+
+def _is_number_list(values: Iterable) -> bool:
+    return all(isinstance(v, numbers.Real) and not isinstance(v, bool) for v in values)
 
 
 def _flatten_dict(dictionary: MutableMapping, parent_key: str = "", separator: str = ".") -> dict[str, Any]:

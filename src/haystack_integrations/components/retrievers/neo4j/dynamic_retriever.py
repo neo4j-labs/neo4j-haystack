@@ -13,6 +13,7 @@ from typing import Any, cast
 from haystack import ComponentError, Document, component, default_from_dict, default_to_dict
 
 from haystack_integrations.common.neo4j.client import Neo4jClient, Neo4jClientConfig
+from haystack_integrations.common.neo4j.utils import check_runtime_parameters
 
 
 @component
@@ -90,6 +91,7 @@ class Neo4jDynamicDocumentRetriever:
         self._client_config = client_config
         self._query = query
         self._runtime_parameters = runtime_parameters or []
+        check_runtime_parameters(self._runtime_parameters)
         self._doc_node_name = doc_node_name
         self._compose_doc_from_result = compose_doc_from_result
         self._verify_connectivity = verify_connectivity

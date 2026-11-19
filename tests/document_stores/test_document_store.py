@@ -18,9 +18,10 @@ from haystack.document_stores.errors import DuplicateDocumentError
 from haystack.document_stores.types import DuplicatePolicy
 from haystack.testing.document_store import DocumentStoreBaseTests
 from haystack.utils import Secret
+from neo4j import basic_auth
 
 from haystack_integrations.document_stores.neo4j import Neo4jClient, Neo4jClientConfig, Neo4jDocumentStore
-from tests.conftest import INDEX, LABEL
+from tests.conftest import INDEX, LABEL, PASSWORD, URI
 
 # ---------------------------------------------------------------------------------------------------- Haystack suite
 
@@ -255,6 +256,26 @@ def test_nested_meta_is_flattened(doc_store):
 def test_list_of_mixed_values_is_skipped(doc_store):
     doc_store.write_documents([Document(id="1", content="x", meta={"mixed": [1, "a"], "ok": [1, 2]})])
     assert doc_store.get_document_by_id("1").meta == {"ok": [1, 2]}
+
+
+@pytest.mark.neo4j
+def test_embedding_and_lists_mixing_ints_and_floats(doc_store):
+    # The community package dropped these as "mixed types" (only a warning): the document lost its embedding.
+    np = pytest.importorskip("numpy")
+    doc_store.write_documents(
+        [
+            Document(id="1", content="x", embedding=[1.0, 0, 0.0], meta={"mixed": [1, 2.5], "ints": [1, 2]}),
+            Document(id="2", content="y", embedding=list(np.array([0.0, 1.0, 0.0], dtype=np.float32))),
+        ]
+    )
+    doc = doc_store.get_document_by_id("1")
+    assert doc.embedding == [1.0, 0.0, 0.0]
+    assert doc.meta == {"mixed": [1.0, 2.5], "ints": [1, 2]}
+    assert doc_store.get_document_by_id("2").embedding == [0.0, 1.0, 0.0]
+    assert doc_store.query_by_embedding([1.0, 0.0, 0.0], top_k=1)[0].id == "1"
+
+    doc_store.update_embeddings([Document(id="2", content="y", embedding=[0, 0, 1])])  # ints only
+    assert doc_store.get_document_by_id("2").embedding == [0.0, 0.0, 1.0]
 
 
 @pytest.mark.neo4j
@@ -587,3 +608,31 @@ def test_store_round_trip(doc_store):
     data = doc_store.to_dict()
     assert data["init_parameters"]["client_config"]["init_parameters"]["password"]["type"] == "env_var"
     assert Neo4jDocumentStore.from_dict(data).to_dict() == data
+
+
+# ---------------------------------------------------------------------------------------------------- issue #6
+# https://github.com/prosto/neo4j-haystack/issues/6: auth tokens instead of username/password (e.g. AWS Neptune IAM).
+
+
+@pytest.mark.neo4j
+@pytest.mark.parametrize("where", ["config", "driver_config"])
+def test_custom_auth_object(where, client_config, monkeypatch):
+    # No username/password anywhere: only the auth object.
+    monkeypatch.delenv("NEO4J_USERNAME")
+    monkeypatch.delenv("NEO4J_PASSWORD")
+    auth = basic_auth("neo4j", PASSWORD)  # stands in for e.g. a SigV4 auth token
+    driver_config = {"connection_timeout": 60, "max_connection_lifetime": 3600}
+    if where == "config":
+        config = Neo4jClientConfig(url=URI, auth=auth, driver_config=driver_config)
+    else:
+        config = Neo4jClientConfig(url=URI, driver_config={**driver_config, "auth": auth})
+
+    # Same call as in the issue; the community package failed with "got multiple values for keyword argument 'auth'"
+    store = Neo4jDocumentStore(
+        url=None, username=None, password=None, client_config=config, node_label=LABEL, index=INDEX, embedding_dim=3
+    )
+    try:
+        store.write_documents([Document(id="auth", content="x")])
+        assert store.get_document_by_id("auth").content == "x"
+    finally:
+        store.delete_index()

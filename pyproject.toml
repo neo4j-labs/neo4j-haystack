@@ -11,7 +11,7 @@ requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
 authors = [{ name = "neo4j-labs" }]
-keywords = ["haystack", "neo4j", "graphrag", "rag", "retriever", "knowledge-graph", "agent-memory"]
+keywords = ["haystack", "neo4j", "graphrag", "qdrant", "rag", "retriever", "knowledge-graph", "agent-memory"]
 classifiers = [
   "Development Status :: 3 - Alpha",
   "License :: OSI Approved :: MIT License",
@@ -31,11 +31,13 @@ dependencies = [
 
 [project.optional-dependencies]
 graphrag = ["neo4j-graphrag>=1.18"]
+# Neo4jQdrantRetriever: vectors in Qdrant, nodes and graph context in Neo4j.
+qdrant = ["neo4j-graphrag[qdrant]>=1.18"]
 # neo4j-agent-memory is pre-1.0 and changes between minors: pin the minor, widen after the tests pass.
 # The `nams` extra adds httpx for backend="nams" (the hosted Neo4j Agent Memory Service).
 memory = ["neo4j-agent-memory[nams]>=0.8,<0.9"]
 memory-gliner = ["neo4j-agent-memory[nams,gliner]>=0.8,<0.9"]
-all = ["haystack-neo4j[graphrag,memory]"]
+all = ["haystack-neo4j[graphrag,qdrant,memory]"]
 test = ["pytest", "haystack-neo4j[all]"]
 # Only needed to run the integration tests / example notebooks with a local embedder.
 integration = ["haystack-neo4j[test]", "sentence-transformers-haystack"]
