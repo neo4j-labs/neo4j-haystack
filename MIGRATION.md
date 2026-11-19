@@ -98,6 +98,7 @@ at run time fell back to the init value.
 | `Neo4jQueryReader` outputs | declared `records`, `expanded_record`, `error`; returned `first_record` and `error_message` | `records`, `first_record`, `error`, `error_message` |
 | `from_dict(data)` | modified `data` | leaves `data` unchanged |
 | Haystack 3 `Document.score` warning | score mutated on the returned Document | not mutated |
+| `Neo4jEmbeddingRetriever` with filters | filtered only the `top_k` nearest nodes: a selective filter often returned nothing | fetches `max(10 * top_k, 100)` candidates first; `expand_top_k` on the retriever to tune it |
 | Embedding or meta list mixing ints and floats (e.g. `[1.0, 0, 0.5]`, numpy floats) | dropped with only a warning: the document lost its embedding | stored as floats |
 | `runtime_parameters=["query"]` or `["parameters"]` | Haystack error "cannot override the parameters of the 'run' method" ([#4](https://github.com/prosto/neo4j-haystack/issues/4)) | clear `ValueError` saying what to rename |
 | Custom `auth` (e.g. AWS Neptune IAM / SigV4) | `got multiple values for keyword argument 'auth'`, then errors hidden by `AttributeError` / `TypeError` ([#6](https://github.com/prosto/neo4j-haystack/issues/6)) | works via `auth=` or `driver_config["auth"]` |

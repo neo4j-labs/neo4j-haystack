@@ -531,9 +531,8 @@ pip install -e ".[lint]"
 ruff check . && ruff format --check .        # lint and formatting (ruff format . to fix)
 ```
 
-Examples: [`examples/graphrag_retriever.ipynb`](examples/graphrag_retriever.ipynb) (RAG pipeline and agent) and
-[`examples/neo4j_agent_memory.ipynb`](examples/neo4j_agent_memory.ipynb) (all three memories on bolt or NAMS: a chat
-pipeline, tools and reasoning, saving directly through the store, and memory as agent tools).
+Examples: one notebook per use case, listed in [`examples/README.md`](examples/README.md): the document store,
+the Cypher components, the GraphRAG retriever, the Qdrant retriever and agent memory.
 
 ## License
 

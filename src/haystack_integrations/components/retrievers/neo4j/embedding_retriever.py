@@ -47,20 +47,23 @@ class Neo4jEmbeddingRetriever:
     ```
     """
 
-    def __init__(
+    def __init__(  # noqa: PLR0913, PLR0917
         self,
         document_store: Neo4jDocumentStore,
         filters: dict[str, Any] | None = None,
         top_k: int = 10,
         scale_score: bool = True,
         return_embedding: bool = False,
+        expand_top_k: int | None = None,
     ):
         """
         :param document_store: The ``Neo4jDocumentStore`` to search.
-        :param filters: Default filters, applied after the vector search. ``run(filters=...)`` replaces them.
+        :param filters: Default filters, applied to the vector search results. ``run(filters=...)`` replaces them.
         :param top_k: Default number of Documents to return.
         :param scale_score: Scale scores to [0, 1].
         :param return_embedding: Include embeddings in the returned Documents.
+        :param expand_top_k: Candidates fetched from the vector index before filtering. Default with filters:
+            ``max(10 * top_k, 100)``. Raise it if filtered searches return fewer than ``top_k`` Documents.
         :raises ValueError: If ``document_store`` isn't a ``Neo4jDocumentStore``.
         """
         if not isinstance(document_store, Neo4jDocumentStore):
@@ -72,6 +75,7 @@ class Neo4jEmbeddingRetriever:
         self._top_k = top_k
         self._scale_score = scale_score
         self._return_embedding = return_embedding
+        self._expand_top_k = expand_top_k
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize the component, including its document store."""
@@ -82,6 +86,7 @@ class Neo4jEmbeddingRetriever:
             top_k=self._top_k,
             scale_score=self._scale_score,
             return_embedding=self._return_embedding,
+            expand_top_k=self._expand_top_k,
         )
 
     @classmethod
@@ -93,13 +98,14 @@ class Neo4jEmbeddingRetriever:
         return default_from_dict(cls, data)
 
     @component.output_types(documents=list[Document])
-    def run(
+    def run(  # noqa: PLR0913, PLR0917
         self,
         query_embedding: list[float],
         filters: dict[str, Any] | None = None,
         top_k: int | None = None,
         scale_score: bool | None = None,
         return_embedding: bool | None = None,
+        expand_top_k: int | None = None,
     ) -> dict[str, list[Document]]:
         """
         Retrieve Documents by vector similarity. Arguments left as ``None`` use the values from ``__init__``.
@@ -109,6 +115,7 @@ class Neo4jEmbeddingRetriever:
         :param top_k: Maximum number of Documents to return.
         :param scale_score: Scale scores to [0, 1].
         :param return_embedding: Include embeddings in the returned Documents.
+        :param expand_top_k: Candidates fetched from the vector index before filtering.
         :returns: ``{"documents": [...]}``, most similar first.
         """
         docs = self._document_store.query_by_embedding(
@@ -117,5 +124,6 @@ class Neo4jEmbeddingRetriever:
             top_k=top_k if top_k is not None else self._top_k,
             scale_score=scale_score if scale_score is not None else self._scale_score,
             return_embedding=return_embedding if return_embedding is not None else self._return_embedding,
+            expand_top_k=expand_top_k if expand_top_k is not None else self._expand_top_k,
         )
         return {"documents": docs}

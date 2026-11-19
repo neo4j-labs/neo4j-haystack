@@ -253,9 +253,15 @@ def test_nested_meta_is_flattened(doc_store):
 
 
 @pytest.mark.neo4j
-def test_list_of_mixed_values_is_skipped(doc_store):
+def test_list_of_mixed_values_is_skipped(doc_store, caplog):
     doc_store.write_documents([Document(id="1", content="x", meta={"mixed": [1, "a"], "ok": [1, 2]})])
     assert doc_store.get_document_by_id("1").meta == {"ok": [1, 2]}
+
+    # e.g. DocumentSplitter's `_split_overlap` (a list of dicts) on every chunk: one warning, not one per chunk
+    caplog.clear()
+    overlap = [{"doc_id": "a", "range": (0, 5)}]
+    doc_store.write_documents([Document(content=f"c{i}", meta={"_split_overlap": overlap}) for i in range(5)])
+    assert len([r for r in caplog.records if "_split_overlap" in r.getMessage()]) == 1
 
 
 @pytest.mark.neo4j

@@ -303,12 +303,18 @@ class Neo4jDocumentStore:
         """
         The ``top_k`` documents most similar to ``query_embedding``.
 
-        :param filters: Applied to the vector search results (post-filtering).
+        :param filters: Applied to the vector search results (Neo4j 5 vector indexes can't filter during the
+            search), so more candidates are fetched first: see ``expand_top_k``.
         :param return_embedding: Include embeddings in the result.
         :param scale_score: ``True``: Neo4j's score in [0, 1] (1 = most similar; for cosine it is
             ``(1 + cosine) / 2``). ``False``: for cosine, the raw cosine similarity in [-1, 1]; for l2, unchanged.
-        :param expand_top_k: Fetch this many candidates from the index before filtering, then keep ``top_k``.
+        :param expand_top_k: Fetch this many candidates from the index before filtering, then keep the best ``top_k``
+            that match. Default with filters: ``max(10 * top_k, 100)``; without filters: ``top_k``. Raise it if
+            filtered searches return fewer than ``top_k`` documents.
         """
+        if filters and expand_top_k is None:
+            # Otherwise only the top_k nearest nodes are filtered, and a selective filter leaves nothing.
+            expand_top_k = max(10 * top_k, 100)
         filter_ast = self._parse_filters(filters=filters)
         skip_properties = [] if return_embedding else [self.embedding_field]
 
@@ -417,11 +423,13 @@ class Neo4jDocumentStore:
 class _DefaultDocumentMarshaller:
     """
     ``Document`` -> node properties: ``Document.to_dict(flatten=True)``, then nested dicts flattened with ``.``
-    (Neo4j properties can't be maps). Lists of non-primitive or mixed-type values are dropped with a warning.
+    (Neo4j properties can't be maps). Lists of non-primitive or mixed-type values are dropped, with one warning per
+    property name (e.g. ``_split_overlap`` from ``DocumentSplitter``), not one per document.
     """
 
     def __init__(self, property_separator: str = "."):
         self.property_separator = property_separator
+        self._warned: set[str] = set()
 
     def supports(self, document: Any) -> bool:
         return isinstance(document, Document)
@@ -444,11 +452,13 @@ class _DefaultDocumentMarshaller:
             is_homogeneous = is_simple and all(isinstance(value, type(first_value)) for value in value_seq)
             if not is_homogeneous:
                 doc_object.pop(prop_name)
-                logger.warning(
-                    "At the moment nested (complex) objects are not allowed as `list` values in Document object. "
-                    "Property `%s` will be skipped and not stored in Neo4j node",
-                    prop_name,
-                )
+                if prop_name not in self._warned:
+                    self._warned.add(prop_name)
+                    logger.warning(
+                        "Neo4j can't store lists of mixed or nested values: meta `%s` is not stored "
+                        "(warned once per property).",
+                        prop_name,
+                    )
         return doc_object
 
     def _is_simple_neo4j_type(self, obj: Any) -> bool:

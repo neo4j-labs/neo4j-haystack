@@ -30,6 +30,7 @@ def test_retriever_to_dict():
         top_k=11,
         scale_score=False,
         return_embedding=True,
+        expand_top_k=50,
     )
 
     assert retriever.to_dict() == {
@@ -40,6 +41,7 @@ def test_retriever_to_dict():
             "top_k": 11,
             "scale_score": False,
             "return_embedding": True,
+            "expand_top_k": 50,
         },
     }
 
@@ -88,6 +90,7 @@ def test_run_arguments_override_init_values():
         top_k=3,
         scale_score=False,  # False at run time is respected (the community package fell back to the init value)
         return_embedding=True,
+        expand_top_k=None,
     )
 
 
@@ -117,6 +120,20 @@ def test_retrieve_documents_with_filters(doc_store, stored_documents):
 
     assert len(documents) == 3
     assert all(doc.meta["year"] == 2020 for doc in documents)
+
+
+@pytest.mark.neo4j
+def test_filters_still_return_top_k_when_the_nearest_nodes_dont_match(doc_store, stored_documents):
+    # The 2020 documents are nearest to [1, 0, 0]. With post-filtering on only the top_k nearest nodes (the community
+    # package), a filter for 2021 returned nothing; now more candidates are fetched first.
+    retriever = Neo4jEmbeddingRetriever(document_store=doc_store, top_k=2)
+    filters = {"field": "meta.year", "operator": "==", "value": 2021}
+    assert [d.meta["year"] for d in retriever.run(query_embedding=[1.0, 0.0, 0.0], filters=filters)["documents"]] == [
+        2021,
+        2021,
+    ]
+    # an explicit expand_top_k is used as given
+    assert retriever.run(query_embedding=[1.0, 0.0, 0.0], filters=filters, expand_top_k=2)["documents"] == []
 
 
 @pytest.mark.neo4j
