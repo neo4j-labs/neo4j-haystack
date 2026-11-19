@@ -15,8 +15,7 @@ from haystack.dataclasses import ChatMessage, ToolCall
 
 from haystack_integrations.memory_stores.neo4j import Neo4jMemoryStore, RecallConfig
 from haystack_integrations.tools.neo4j import Neo4jMemoryRetrieverTool, Neo4jMemoryWriterTool
-
-from .test_memory_unit import attach, fake_client
+from tests.memory_stores.memory_fakes import attach, fake_client
 
 
 @pytest.fixture(autouse=True)
@@ -196,7 +195,7 @@ def test_agent_with_memory_tools_saves_and_loads_as_yaml(store):
     pipe.add_component("agent", agent)
     yaml_text = pipe.dumps()
     assert "super-secret-password" not in yaml_text
-    loaded = Pipeline.loads(yaml_text, allowed_modules=["tests.test_memory_tools"])  # only for the scripted model
+    loaded = Pipeline.loads(yaml_text, allowed_modules=[__name__])  # only for the scripted model
     tools = loaded.get_component("agent").tools
     assert [t.name for t in tools] == ["retrieve_memories", "store_memory"]
     assert tools[0].memory_store is tools[1].memory_store  # one shared connection after loading

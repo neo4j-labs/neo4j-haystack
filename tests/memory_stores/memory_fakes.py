@@ -1,6 +1,14 @@
-"""Deterministic stand-ins for the embedding model and the entity extractor, so memory tests need no API key."""
+"""
+Test stand-ins for the memory tests, so they need no API key or database:
+
+- ``FakeEmbedder`` / ``FakeExtractor``: deterministic embedding model and entity extractor.
+- ``fake_client`` / ``attach``: a mocked ``MemoryClient`` plugged into a ``Neo4jMemoryStore``.
+"""
 
 import hashlib
+import uuid
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 from neo4j_agent_memory.extraction.base import (
     ExtractedEntity,
@@ -59,3 +67,35 @@ class FakeExtractor:
         if "prefer" in text.lower():
             preferences.append(ExtractedPreference(category="style", preference=text.strip(), confidence=0.9))
         return ExtractionResult(entities=entities, relations=relations, preferences=preferences, source_text=text)
+
+
+def fake_client(*, extractor=None, linked=None):
+    """A MemoryClient stand-in. ``linked`` is what the MENTIONS lookup returns."""
+    message = SimpleNamespace(id=uuid.uuid4())
+    client = SimpleNamespace(
+        short_term=SimpleNamespace(add_message=AsyncMock(return_value=message), extractor=extractor),
+        long_term=SimpleNamespace(
+            search_preferences=AsyncMock(return_value=[]),
+            search_entities=AsyncMock(return_value=[]),
+            search_facts=AsyncMock(return_value=[]),
+            add_preference=AsyncMock(),
+            add_fact=AsyncMock(),
+            get_entity_by_name=AsyncMock(side_effect=lambda name: SimpleNamespace(name=name)),
+            add_relationship=AsyncMock(),
+        ),
+        reasoning=SimpleNamespace(
+            get_similar_traces=AsyncMock(return_value=[]),
+            get_trace_with_steps=AsyncMock(),
+            start_trace=AsyncMock(return_value=SimpleNamespace(id=uuid.uuid4())),
+            add_step=AsyncMock(return_value=SimpleNamespace(id=uuid.uuid4())),
+            record_tool_call=AsyncMock(),
+            complete_trace=AsyncMock(),
+        ),
+        query=SimpleNamespace(cypher=AsyncMock(return_value=linked or [])),
+    )
+    return client
+
+
+def attach(store, client):
+    store._connected = AsyncMock(return_value=client)
+    return client

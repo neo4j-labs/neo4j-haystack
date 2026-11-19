@@ -9,7 +9,7 @@ description = "Neo4j integration for Haystack: GraphRAG retrieval over existing 
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
 authors = [{ name = "neo4j-labs" }]
 keywords = ["haystack", "neo4j", "graphrag", "rag", "retriever", "knowledge-graph", "agent-memory"]
 classifiers = [
@@ -53,7 +53,7 @@ testpaths = ["tests"]
 addopts = "--strict-markers"
 markers = [
   "integration: tests that need network access to the public Neo4j demo database",
-  "neo4j: tests that need a local Neo4j 5 (see tests/test_memory_integration.py)",
+  "neo4j: tests that need a local Neo4j 5 (see tests/conftest.py and tests/memory_stores/test_memory_integration.py)",
 ]
 
 [tool.ruff]

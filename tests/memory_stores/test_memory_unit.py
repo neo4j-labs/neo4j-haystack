@@ -1,11 +1,14 @@
-"""Unit tests for the agent memory store and components. No network: the MemoryClient is mocked."""
+"""
+Unit tests for the agent memory store. No network: the MemoryClient is mocked.
+
+The retriever and writer have their own files: tests/components/test_memory_{retriever,writer}.py.
+"""
 
 import asyncio
 import json
 import subprocess
 import sys
 import threading
-import uuid
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -30,6 +33,7 @@ from haystack_integrations.memory_stores.neo4j import (
 )
 from haystack_integrations.memory_stores.neo4j._embedding import _SharedEmbedder
 from haystack_integrations.memory_stores.neo4j._loop import _LoopRunner
+from tests.memory_stores.memory_fakes import attach, fake_client
 
 
 @pytest.fixture(autouse=True)
@@ -41,43 +45,11 @@ def env(monkeypatch):
     monkeypatch.setenv("NEO4J_PASSWORD", "super-secret-password")
 
 
-def fake_client(*, extractor=None, linked=None):
-    """A MemoryClient stand-in. ``linked`` is what the MENTIONS lookup returns."""
-    message = SimpleNamespace(id=uuid.uuid4())
-    client = SimpleNamespace(
-        short_term=SimpleNamespace(add_message=AsyncMock(return_value=message), extractor=extractor),
-        long_term=SimpleNamespace(
-            search_preferences=AsyncMock(return_value=[]),
-            search_entities=AsyncMock(return_value=[]),
-            search_facts=AsyncMock(return_value=[]),
-            add_preference=AsyncMock(),
-            add_fact=AsyncMock(),
-            get_entity_by_name=AsyncMock(side_effect=lambda name: SimpleNamespace(name=name)),
-            add_relationship=AsyncMock(),
-        ),
-        reasoning=SimpleNamespace(
-            get_similar_traces=AsyncMock(return_value=[]),
-            get_trace_with_steps=AsyncMock(),
-            start_trace=AsyncMock(return_value=SimpleNamespace(id=uuid.uuid4())),
-            add_step=AsyncMock(return_value=SimpleNamespace(id=uuid.uuid4())),
-            record_tool_call=AsyncMock(),
-            complete_trace=AsyncMock(),
-        ),
-        query=SimpleNamespace(cypher=AsyncMock(return_value=linked or [])),
-    )
-    return client
-
-
 @pytest.fixture
 def store():
     s = Neo4jMemoryStore()
     yield s
     s._runner.stop()
-
-
-def attach(store, client):
-    store._connected = AsyncMock(return_value=client)
-    return client
 
 
 # ---------------------------------------------------------------- _LoopRunner
@@ -354,276 +326,6 @@ class TestWriteWithPolicy:
         client = fake_client(extractor=None)
         self.write(client, "review", policy=ExtractionPolicy(user="review"))
         assert client.short_term.add_message.await_args.kwargs["extraction_mode"] == "skip"
-
-
-# ---------------------------------------------------------------- retriever
-
-
-def pref(text, sim=0.8):
-    return SimpleNamespace(
-        id=uuid.uuid4(), category="region", preference=text, context=None, confidence=1.0, metadata={"similarity": sim}
-    )
-
-
-class TestRetriever:
-    def test_messages_order_and_outputs(self, store):
-        client = attach(store, fake_client())
-        client.query.cypher.return_value = [
-            {"id": "1", "role": "user", "content": "earlier"},
-            {"id": "2", "role": "assistant", "content": "reply"},
-        ]
-        client.long_term.search_preferences.return_value = [pref("Focus on Germany")]
-        trace = SimpleNamespace(
-            id=uuid.uuid4(), task="find companies", outcome="Acme", success=True, metadata={"similarity": 0.9}
-        )
-        client.reasoning.get_similar_traces.return_value = [trace]
-        step = SimpleNamespace(tool_calls=[SimpleNamespace(tool_name="search"), SimpleNamespace(tool_name="search")])
-        client.reasoning.get_trace_with_steps.return_value = SimpleNamespace(steps=[step])
-
-        out = Neo4jMemoryRetriever(store, system_prompt="sys").run(query="now", session_id="s")
-        assert out["messages"][0].text == "sys"
-        assert out["messages"][1].meta == {"neo4j_memory": "recall"}
-        assert [m.text for m in out["messages"]][2:] == ["earlier", "reply", "now"]
-        assert "- [region] Focus on Germany" in out["context"]
-        assert "- find companies -> Acme (tools: search)" in out["context"]
-        assert out["memories"]["traces"][0]["tools"] == ["search"]
-        assert set(out["memories"]) == {"preferences", "entities", "facts", "traces"}
-        json.dumps(out["memories"])
-
-    def test_no_memory_message_when_nothing_recalled(self, store):
-        attach(store, fake_client())
-        out = Neo4jMemoryRetriever(store).run(query="q", session_id="s")
-        assert out["context"] == ""
-        assert [m.text for m in out["messages"]] == ["q"]
-
-    def test_read_switches(self, store):
-        client = attach(store, fake_client())
-        recall = RecallConfig(read_short_term=False, read_long_term=False, read_reasoning=False)
-        Neo4jMemoryRetriever(store, recall=recall).run(query="q", session_id="s")
-        client.query.cypher.assert_not_awaited()
-        client.long_term.search_preferences.assert_not_awaited()
-        client.reasoning.get_similar_traces.assert_not_awaited()
-
-    def test_failed_traces_are_recalled_with_reasons(self, store):
-        client = attach(store, fake_client())
-        ok = SimpleNamespace(
-            id="t1", task="German AI", outcome="Aleph Alpha", success=True, metadata={"similarity": 0.9}
-        )
-        bad = SimpleNamespace(
-            id="t2", task="French AI", outcome="No answer.", success=False, metadata={"similarity": 0.8}
-        )
-        client.reasoning.get_similar_traces.return_value = [ok, bad]
-        steps = {
-            "t1": [
-                SimpleNamespace(
-                    tool_calls=[SimpleNamespace(tool_name="search", status="success", error=None, result="[]")]
-                )
-            ],
-            "t2": [
-                SimpleNamespace(
-                    tool_calls=[
-                        SimpleNamespace(
-                            tool_name="search", status=SimpleNamespace(value="error"), error="HTTP 503", result=None
-                        )
-                    ]
-                )
-            ],
-        }
-        client.reasoning.get_trace_with_steps.side_effect = lambda trace_id: SimpleNamespace(steps=steps[trace_id])
-
-        async def cypher(query, params):
-            if "error_kind" in query:
-                return [{"id": "t2", "error_kind": "tool_error"}]
-            return []  # history
-
-        client.query.cypher = AsyncMock(side_effect=cypher)
-        out = Neo4jMemoryRetriever(store).run(query="AI companies", session_id="s")
-
-        assert client.reasoning.get_similar_traces.await_args.kwargs["success_only"] is False
-        failed = out["memories"]["traces"][1]
-        assert (failed["success"], failed["error_kind"], failed["errors"]) == (
-            False,
-            "tool_error",
-            [{"tool": "search", "error": "HTTP 503"}],
-        )
-        assert out["memories"]["traces"][0]["error_kind"] is None
-        assert "Similar past tasks that succeeded:\n- German AI -> Aleph Alpha (tools: search)" in out["context"]
-        assert "- French AI -> No answer. [tool_error] search: HTTP 503" in out["context"]
-
-    def test_successful_traces_only(self, store):
-        client = attach(store, fake_client())
-        Neo4jMemoryRetriever(store, recall=RecallConfig(include_failed_traces=False)).run(query="q", session_id="s")
-        assert client.reasoning.get_similar_traces.await_args.kwargs["success_only"] is True
-
-    def test_thresholds_and_trace_tools_switch(self, store):
-        client = attach(store, fake_client())
-        client.reasoning.get_similar_traces.return_value = [
-            SimpleNamespace(id=1, task="t", outcome="o", success=True, metadata={})
-        ]
-        recall = RecallConfig(preference_threshold=0.11, include_facts=False, include_trace_tools=False)
-        Neo4jMemoryRetriever(store, recall=recall).run(query="q", session_id="s")
-        assert client.long_term.search_preferences.await_args.kwargs["threshold"] == 0.11
-        client.long_term.search_facts.assert_not_awaited()
-        client.reasoning.get_trace_with_steps.assert_not_awaited()
-
-    def test_template_override(self, store):
-        client = attach(store, fake_client())
-        client.long_term.search_preferences.return_value = [pref("A"), pref("B")]
-        recall = RecallConfig(template="Prefs: {{ preferences | map(attribute='preference') | join('; ') }}")
-        assert Neo4jMemoryRetriever(store, recall=recall).run(query="q", session_id="s")["context"] == "Prefs: A; B"
-
-    def test_run_async(self, store):
-        attach(store, fake_client())
-        out = asyncio.run(Neo4jMemoryRetriever(store).run_async(query="q", session_id="s"))
-        assert [m.text for m in out["messages"]] == ["q"]
-
-    def test_failure_degrades_or_raises(self, store):
-        store._connected = AsyncMock(side_effect=ConnectionError("down"))
-        out = Neo4jMemoryRetriever(store, system_prompt="sys").run(query="q", session_id="s")
-        assert [m.text for m in out["messages"]] == ["sys", "q"]
-        store.strict = True
-        with pytest.raises(ConnectionError):
-            Neo4jMemoryRetriever(store).run(query="q", session_id="s")
-
-    def test_rejects_non_store(self):
-        with pytest.raises(ValueError, match="Neo4jMemoryStore"):
-            Neo4jMemoryRetriever(object())
-
-
-# ---------------------------------------------------------------- writer
-
-
-class TestWriter:
-    def test_replies_turn_writes_query_and_answer(self, store):
-        client = attach(store, fake_client())
-        writer = Neo4jMemoryWriter(store, extraction_policy=ExtractionPolicy(user="skip", assistant="skip"))
-        out = writer.run(query="q", session_id="s", replies=[ChatMessage.from_assistant("a")], user_id="u")
-        calls = [(c.args[1], c.args[2]) for c in client.short_term.add_message.await_args_list]
-        assert calls == [("user", "q"), ("assistant", "a")]
-        assert all(c.kwargs["user_identifier"] == "u" for c in client.short_term.add_message.await_args_list)
-        assert out["messages_written"] == 2
-        assert out["trace_id"] is not None
-
-    def test_explicit_preferences_and_facts(self, store):
-        client = attach(store, fake_client())
-        Neo4jMemoryWriter(store, write_short_term=False, record_reasoning="never").run(
-            query="q",
-            session_id="s",
-            preferences=[{"category": "region", "preference": "Germany", "context": "investing"}],
-            facts=[{"subject": "Pravesh", "predicate": "works_at", "object": "Northwind"}],
-        )
-        client.short_term.add_message.assert_not_awaited()
-        assert client.long_term.add_preference.await_args.args == ("region", "Germany")
-        assert client.long_term.add_preference.await_args.kwargs["context"] == "investing"
-        assert client.long_term.add_fact.await_args.args == ("Pravesh", "works_at", "Northwind")
-
-    @pytest.mark.parametrize(
-        "kwargs",
-        [
-            {"preferences": [{"category": "x"}]},
-            {"facts": [{"subject": "a", "predicate": "b"}]},
-            {"mentions": [{"type": "PERSON"}]},
-        ],
-    )
-    def test_invalid_items_always_raise(self, store, kwargs):
-        attach(store, fake_client())
-        with pytest.raises(ValueError):
-            Neo4jMemoryWriter(store).run(query="q", session_id="s", **kwargs)
-
-    def test_reasoning_steps_and_success_rule(self, store):
-        client = attach(store, fake_client())
-        ok, bad = ToolCall("search", {"q": 1}, id="c1"), ToolCall("lookup", {}, id="c2")
-        transcript = [
-            ChatMessage.from_user("q"),
-            ChatMessage.from_assistant("thinking", tool_calls=[ok, bad]),
-            ChatMessage.from_tool("[]", origin=ok),
-            ChatMessage.from_tool("boom", origin=bad, error=True),
-            ChatMessage.from_assistant("done"),
-        ]
-        Neo4jMemoryWriter(store, extraction_policy=ExtractionPolicy(user="skip", assistant="skip")).run(
-            query="q", session_id="s", messages=transcript
-        )
-        rs = client.reasoning
-        assert rs.add_step.await_args.kwargs == {"thought": "thinking", "action": "search, lookup"}
-        statuses = [
-            (c.args[1], c.kwargs["status"].value, c.kwargs["error"]) for c in rs.record_tool_call.await_args_list
-        ]
-        assert statuses == [("search", "success", None), ("lookup", "error", "boom")]
-        outcome = rs.complete_trace.await_args.kwargs["outcome"]
-        assert (outcome.success, outcome.summary, outcome.error_kind) == (False, "done", "tool_error")
-        assert outcome.metrics == {"tool_calls": 2.0, "tool_errors": 1.0}
-
-    def test_success_input_wins(self, store):
-        client = attach(store, fake_client())
-        Neo4jMemoryWriter(store).run(
-            query="q", session_id="s", replies=[ChatMessage.from_assistant("a")], success=False
-        )
-        outcome = client.reasoning.complete_trace.await_args.kwargs["outcome"]
-        assert (outcome.success, outcome.error_kind) == (False, "marked_failed")
-
-    def test_no_answer_is_recorded_as_failed(self, store):
-        client = attach(store, fake_client())
-        out = Neo4jMemoryWriter(store).run(query="q", session_id="s", replies=[])
-        outcome = client.reasoning.complete_trace.await_args.kwargs["outcome"]
-        assert out["trace_id"] is not None
-        assert (outcome.success, outcome.summary, outcome.error_kind) == (False, "No answer.", "no_answer")
-
-    def test_tool_call_without_result_is_a_tool_error(self, store):
-        client = attach(store, fake_client())
-        call = ToolCall("lookup", {}, id="c1")
-        transcript = [ChatMessage.from_user("q"), ChatMessage.from_assistant(tool_calls=[call])]
-        Neo4jMemoryWriter(store).run(query="q", session_id="s", messages=transcript)
-        recorded = client.reasoning.record_tool_call.await_args.kwargs
-        assert (recorded["status"].value, recorded["error"]) == ("error", "No result returned.")
-        outcome = client.reasoning.complete_trace.await_args.kwargs["outcome"]
-        assert (outcome.success, outcome.error_kind) == (False, "tool_error")
-
-    def test_recovered_tool_error_with_success_true_has_no_error_kind(self, store):
-        client = attach(store, fake_client())
-        call = ToolCall("lookup", {}, id="c1")
-        transcript = [
-            ChatMessage.from_user("q"),
-            ChatMessage.from_assistant(tool_calls=[call]),
-            ChatMessage.from_tool("timeout", origin=call, error=True),
-            ChatMessage.from_assistant("Answered from cache."),
-        ]
-        Neo4jMemoryWriter(store).run(query="q", session_id="s", messages=transcript, success=True)
-        outcome = client.reasoning.complete_trace.await_args.kwargs["outcome"]
-        assert (outcome.success, outcome.error_kind, outcome.metrics["tool_errors"]) == (True, None, 1.0)
-
-    @pytest.mark.parametrize(
-        ("mode", "tools", "recorded"),
-        [("always", False, True), ("with_tools", False, False), ("with_tools", True, True), ("never", True, False)],
-    )
-    def test_record_reasoning_modes(self, store, mode, tools, recorded):
-        client = attach(store, fake_client())
-        call = ToolCall("t", {}, id="c")
-        messages = [ChatMessage.from_user("q")]
-        if tools:
-            messages += [ChatMessage.from_assistant(tool_calls=[call]), ChatMessage.from_tool("{}", origin=call)]
-        messages.append(ChatMessage.from_assistant("a"))
-        out = Neo4jMemoryWriter(store, record_reasoning=mode).run(query="q", session_id="s", messages=messages)
-        assert (out["trace_id"] is not None) is recorded
-        assert client.reasoning.start_trace.await_count == int(recorded)
-
-    def test_failure_degrades_with_progress_or_raises(self, store):
-        client = attach(store, fake_client())
-        client.long_term.add_fact = AsyncMock(side_effect=RuntimeError("write failed"))
-        writer = Neo4jMemoryWriter(store, extraction_policy=ExtractionPolicy(user="skip", assistant="skip"))
-        out = writer.run(query="q", session_id="s", facts=[{"subject": "a", "predicate": "b", "object": "c"}])
-        assert out == {"messages_written": 1, "trace_id": None, "entities": []}
-        store.strict = True
-        with pytest.raises(RuntimeError):
-            writer.run(query="q", session_id="s", facts=[{"subject": "a", "predicate": "b", "object": "c"}])
-
-    def test_run_async(self, store):
-        attach(store, fake_client())
-        out = asyncio.run(Neo4jMemoryWriter(store, record_reasoning="never").run_async(query="q", session_id="s"))
-        assert out["messages_written"] == 1
-
-    def test_invalid_record_reasoning(self, store):
-        with pytest.raises(ValueError):
-            Neo4jMemoryWriter(store, record_reasoning="sometimes")
 
 
 # ---------------------------------------------------------------- store and serialization
@@ -942,7 +644,7 @@ class TestSettings:
             store.to_dict()
 
     def test_embedder_and_extractor_objects_run_but_cannot_be_saved(self):
-        from tests.memory_fakes import FakeEmbedder, FakeExtractor
+        from tests.memory_stores.memory_fakes import FakeEmbedder, FakeExtractor
 
         embedder, extractor = FakeEmbedder(), FakeExtractor()
         store = Neo4jMemoryStore(embedder=embedder, extractor=extractor)

@@ -27,8 +27,7 @@ from haystack_integrations.components.writers.neo4j import Neo4jMemoryWriter
 from haystack_integrations.memory_stores.neo4j import ExtractionPolicy, Neo4jMemoryStore, RecallConfig
 from haystack_integrations.memory_stores.neo4j import store as store_module
 from haystack_integrations.memory_stores.neo4j._embedding import _SharedEmbedder
-
-from .memory_fakes import FakeEmbedder, FakeExtractor
+from tests.memory_stores.memory_fakes import FakeEmbedder, FakeExtractor
 
 pytestmark = pytest.mark.neo4j
 
@@ -399,7 +398,7 @@ def test_pipeline_yaml_round_trip_shares_one_store(store):
     assert "NEO4J_PASSWORD" in yaml_text
 
     # Only the test stand-in generator needs allowlisting; the memory components load by default.
-    loaded = Pipeline.loads(yaml_text, allowed_modules=["tests.test_memory_integration"])
+    loaded = Pipeline.loads(yaml_text, allowed_modules=[__name__])
     reader, writer = loaded.get_component("reader"), loaded.get_component("writer")
     assert reader.store is writer.store  # one connection after loading
     s = sid()
@@ -561,8 +560,7 @@ def test_agent_tools_store_and_recall_by_user(store, cypher):
     from haystack.components.agents import Agent
 
     from haystack_integrations.tools.neo4j import Neo4jMemoryRetrieverTool, Neo4jMemoryWriterTool
-
-    from .test_memory_tools import ScriptedChatGenerator
+    from tests.tools.test_memory_tools import ScriptedChatGenerator
 
     user = f"user-{uuid.uuid4().hex[:8]}"
     tag = uuid.uuid4().hex[:6]

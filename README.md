@@ -10,7 +10,8 @@ retrieval from existing Neo4j graphs, document storage, and agent memory. Instal
 | Component | Import from | Extra | Status |
 | --- | --- | --- | --- |
 | `Neo4jGraphRAGRetriever` | `haystack_integrations.components.retrievers.neo4j` | `graphrag` | Available |
-| `Neo4jDocumentStore`, `Neo4jEmbeddingRetriever`, `Neo4jDynamicDocumentRetriever`, Cypher query reader/writer | `haystack_integrations.document_stores.neo4j`, `...components.retrievers.neo4j`, `...components.connectors.neo4j` | none (core) | Planned: port of the community [`neo4j-haystack`](https://github.com/prosto/neo4j-haystack) components to Haystack 3 |
+| `Neo4jDocumentStore`, `Neo4jEmbeddingRetriever`, `Neo4jDynamicDocumentRetriever` | `haystack_integrations.document_stores.neo4j`, `...components.retrievers.neo4j` | none (core) | Available, ported from the community [`neo4j-haystack`](https://github.com/prosto/neo4j-haystack) |
+| `Neo4jQueryReader`, `Neo4jQueryWriter` (any Cypher) | `haystack_integrations.components.connectors.neo4j` | none (core) | Available, ported from the community `neo4j-haystack` |
 | `Neo4jMemoryStore`, `Neo4jMemoryRetriever`, `Neo4jMemoryWriter` (agent memory) | `haystack_integrations.memory_stores.neo4j`, `...components.retrievers.neo4j`, `...components.writers.neo4j` | `memory` | Available, built on [`neo4j-agent-memory`](https://pypi.org/project/neo4j-agent-memory/) |
 | `Neo4jMemoryRetrieverTool`, `Neo4jMemoryWriterTool` (agent memory as tools) | `haystack_integrations.tools.neo4j` | `memory` | Available |
 
@@ -138,6 +139,50 @@ tool = ComponentTool(
 Pipelines that contain the retriever save to YAML (`pipeline.dumps()`) and load back with `Pipeline.loads()`.
 No extra configuration is needed, because the component is under the `haystack_integrations` namespace. The
 YAML contains only env-var names for credentials.
+
+## Document store and Cypher components
+
+Ported to Haystack 3 from the community [`neo4j-haystack`](https://github.com/prosto/neo4j-haystack) package by
+Sergey Bondarenco (MIT; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)). They need only the core install and
+Neo4j 5.13 or later.
+
+| Component | What it does |
+| --- | --- |
+| `Neo4jDocumentStore` | Stores Documents as nodes (`id`, `content`, embedding and every meta key as node properties), creates a vector index, supports Haystack filters |
+| `Neo4jEmbeddingRetriever` | Vector search over the store, with filters applied to the results |
+| `Neo4jDynamicDocumentRetriever` | Runs your Cypher and turns each row (a node or the columns) into a Document |
+| `Neo4jQueryReader` | Runs any read Cypher, returns `records` / `first_record` (or `error_message`, e.g. for LLM self-correction loops) |
+| `Neo4jQueryWriter` | Runs any write Cypher; parameters may be `Document`, `ChatMessage` or dataclasses |
+
+```python
+from haystack import Document
+from haystack_integrations.components.connectors.neo4j import Neo4jQueryReader
+from haystack_integrations.components.retrievers.neo4j import Neo4jEmbeddingRetriever
+from haystack_integrations.document_stores.neo4j import Neo4jClientConfig, Neo4jDocumentStore
+
+# Credentials come from NEO4J_USERNAME / NEO4J_PASSWORD (or pass Secret objects).
+document_store = Neo4jDocumentStore(url="bolt://localhost:7687", embedding_dim=384)
+document_store.write_documents([Document(content="...", meta={"year": 2024}, embedding=[...])])
+
+retriever = Neo4jEmbeddingRetriever(document_store=document_store, top_k=5)
+docs = retriever.run(
+    query_embedding=[...], filters={"field": "meta.year", "operator": ">=", "value": 2020}
+)["documents"]
+
+reader = Neo4jQueryReader(client_config=Neo4jClientConfig(url="bolt://localhost:7687"), runtime_parameters=["year"])
+rows = reader.run(query="MATCH (d:Document) WHERE d.year = $year RETURN d.content AS content", year=2024)["records"]
+```
+
+`runtime_parameters` turns query parameter names into input sockets, so other components can feed them in a pipeline.
+
+### Coming from `neo4j-haystack`?
+
+Imports, credentials (`Secret`s), some filter results and score values changed. See
+[MIGRATION.md](MIGRATION.md) for the full list with before/after examples.
+
+The store passes Haystack's own `DocumentStoreBaseTests`. Not yet implemented: Haystack's optional extended methods
+(`delete_by_filter`, `update_by_filter`, `count_documents_by_filter`, ...) and async methods; use
+`delete_all_documents(filters=...)` and `count_documents_with_filter(...)` instead.
 
 ## Agent memory
 
@@ -420,7 +465,24 @@ pip install -e ".[integration]"
 pytest -m integration                        # uses the public demo DB neo4j+s://demo.neo4jlabs.com
 
 docker run -d -p 7687:7687 -e NEO4J_AUTH=neo4j/testpassword neo4j:5-community
-pytest -m neo4j                              # agent memory against a local Neo4j; no API key needed
+pytest -m neo4j                              # agent memory + document store against a local Neo4j; no API key needed
+```
+
+Tests mirror the source layout:
+
+```
+tests/
+  conftest.py              shared fixtures; tests that need a local Neo4j are skipped without one
+  common/                  Neo4j client config, filter -> Cypher conversion
+  components/              one file per component: GraphRAG, embedding, dynamic and memory retrievers,
+                           memory writer, query reader/writer
+  document_stores/         Neo4jDocumentStore (incl. Haystack's DocumentStore test suite)
+  memory_stores/           Neo4jMemoryStore unit tests, and end-to-end memory tests (local Neo4j, NAMS)
+  tools/                   agent memory tools
+```
+
+```bash
+pytest tests/components/test_query_writer.py # one component
 
 pip install -e ".[lint]"
 ruff check . && ruff format --check .        # lint and formatting (ruff format . to fix)
