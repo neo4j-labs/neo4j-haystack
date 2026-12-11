@@ -7,7 +7,6 @@ One notebook per use case. Pick the one for the component you need; each runs on
 | [document_store.ipynb](document_store.ipynb) | `Neo4jDocumentStore`, `Neo4jEmbeddingRetriever` | You want Neo4j as a Haystack document store: index files, filter, retrieve, RAG |
 | [cypher_components.ipynb](cypher_components.ipynb) | `Neo4jQueryWriter`, `Neo4jDynamicDocumentRetriever`, `Neo4jQueryReader` | You want your own graph and Cypher: parent/child RAG, graph facts per result, Text2Cypher |
 | [graphrag_retriever.ipynb](graphrag_retriever.ipynb) | `Neo4jGraphRAGRetriever` | You already have a graph with vector / full-text indexes (vector, hybrid, graph traversal, agent tools) |
-| [qdrant_retriever.ipynb](qdrant_retriever.ipynb) | `Neo4jQdrantRetriever` | Your embeddings are in Qdrant and your graph is in Neo4j |
 | [neo4j_agent_memory.ipynb](neo4j_agent_memory.ipynb) | `Neo4jMemoryStore`, `Neo4jMemoryRetriever`, `Neo4jMemoryWriter`, memory tools | A chatbot or agent should remember conversations, preferences and past tasks |
 
 ## Before you start
@@ -27,9 +26,9 @@ One notebook per use case. Pick the one for the component you need; each runs on
 - Each notebook installs what it needs from this clone in its first cell (`%pip install -e ..`). The embedding model
   is `sentence-transformers/all-MiniLM-L6-v2`, downloaded on first use.
 
-The notebooks write example data under their own labels (`DuneChunk`, `DuneParent` / `DuneChild`,
-`NewsChunk` / `NewsArticle` / `NewsCompany`) and clean only those up. Still, run them against a database you can
-experiment with, not production data. Downloaded text and the local Qdrant folder go to `data/` (git-ignored).
+The notebooks write example data under their own labels (`DuneChunk`, `DuneParent` / `DuneChild`) and clean only
+those up. Still, run them against a database you can experiment with, not production data. Downloaded text goes to
+`data/` (git-ignored).
 
 ## Coming from the community `neo4j-haystack` examples
 

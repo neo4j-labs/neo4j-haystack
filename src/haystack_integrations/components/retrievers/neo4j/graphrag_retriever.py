@@ -295,7 +295,32 @@ class Neo4jGraphRAGRetriever:
 
     def _record_to_document(self, record: Any) -> Document:
         """Convert a Neo4j record (or a plain dict) into a Haystack Document."""
-        return record_to_document(record, text_field=self.text_field, columns=self.search_type.endswith("_cypher"))
+        data = dict(record.items())
+        score = data.pop("score", None)
+        score = float(score) if score is not None else None
+
+        if self.search_type.endswith("_cypher"):
+            content = data.pop(self.text_field, None)
+            meta = data
+        else:
+            node = data.get("node")
+            props = dict(node.items()) if node is not None and hasattr(node, "items") else {}
+            # Drop embeddings. neo4j-graphrag nulls out the indexed one (e.g. `embedding_sbert: None`);
+            # Neo4j properties are never null, so a None here is always such a placeholder.
+            props = {k: v for k, v in props.items() if v is not None and not is_number_list(v)}
+            content = props.pop(self.text_field, None)
+            meta = props
+            if data.get("nodeLabels") is not None:
+                meta["labels"] = list(data["nodeLabels"])
+            if data.get("elementId") is not None:
+                meta["element_id"] = data["elementId"]
+            if data.get("id") is not None and "id" not in meta:
+                meta["id"] = data["id"]
+
+        if content is not None and not isinstance(content, str):
+            content = str(content)
+
+        return Document(content=content, meta=to_json_safe(meta), score=score)
 
     # ------------------------------------------------------------------ serialization
 
@@ -329,39 +354,3 @@ class Neo4jGraphRAGRetriever:
         if params.get("text_embedder") is not None:
             deserialize_component_inplace(params, key="text_embedder")
         return default_from_dict(cls, data)
-
-
-def record_to_document(record: Any, *, text_field: str, columns: bool) -> Document:
-    """
-    Convert a neo4j-graphrag search record (or a plain dict) into a Haystack Document.
-
-    :param text_field: Node property, or result column, that becomes ``Document.content``.
-    :param columns: ``True`` when the record holds the columns of a ``retrieval_query``; ``False`` when it holds
-        ``node`` (plus ``nodeLabels`` / ``elementId`` / ``id``) and ``score``.
-    """
-    data = dict(record.items())
-    score = data.pop("score", None)
-    score = float(score) if score is not None else None
-
-    if columns:
-        content = data.pop(text_field, None)
-        meta = data
-    else:
-        node = data.get("node")
-        props = dict(node.items()) if node is not None and hasattr(node, "items") else {}
-        # Drop embeddings. neo4j-graphrag nulls out the indexed one (e.g. `embedding_sbert: None`);
-        # Neo4j properties are never null, so a None here is always such a placeholder.
-        props = {k: v for k, v in props.items() if v is not None and not is_number_list(v)}
-        content = props.pop(text_field, None)
-        meta = props
-        if data.get("nodeLabels") is not None:
-            meta["labels"] = list(data["nodeLabels"])
-        if data.get("elementId") is not None:
-            meta["element_id"] = data["elementId"]
-        if data.get("id") is not None and "id" not in meta:
-            meta["id"] = data["id"]
-
-    if content is not None and not isinstance(content, str):
-        content = str(content)
-
-    return Document(content=content, meta=to_json_safe(meta), score=score)

@@ -104,12 +104,7 @@ at run time fell back to the init value.
 | Custom `auth` (e.g. AWS Neptune IAM / SigV4) | `got multiple values for keyword argument 'auth'`, then errors hidden by `AttributeError` / `TypeError` ([#6](https://github.com/prosto/neo4j-haystack/issues/6)) | works via `auth=` or `driver_config["auth"]` |
 | `db.index.vector.createNodeIndex` deprecation warning ([#8](https://github.com/prosto/neo4j-haystack/issues/8)) | on Neo4j 5.x / 2025 / Aura | gone; no deprecation notices on Neo4j 5.26 and 2025.12 (Cypher 5 and 25) |
 
-## 6. New: Qdrant
-
-[#7](https://github.com/prosto/neo4j-haystack/issues/7) asked for neo4j-graphrag's `QdrantNeo4jRetriever`. It's
-available as `Neo4jQdrantRetriever` (`pip install "haystack-neo4j[qdrant]"`); see the README.
-
-## 7. Not (yet) in `haystack-neo4j`
+## 6. Not (yet) in `haystack-neo4j`
 
 - Haystack's optional extended store methods (`delete_by_filter`, `update_by_filter`, `count_documents_by_filter`,
   ...) and async methods. Use `delete_all_documents(filters=...)` and `count_documents_with_filter(...)`.

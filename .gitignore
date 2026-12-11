@@ -217,5 +217,5 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-# Example notebook data (downloaded text, local Qdrant)
+# Example notebook data (downloaded text)
 examples/data/

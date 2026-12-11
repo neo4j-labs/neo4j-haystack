@@ -10,7 +10,6 @@ retrieval from existing Neo4j graphs, document storage, and agent memory. Instal
 | Component | Import from | Extra | Status |
 | --- | --- | --- | --- |
 | `Neo4jGraphRAGRetriever` | `haystack_integrations.components.retrievers.neo4j` | `graphrag` | Available |
-| `Neo4jQdrantRetriever` (vectors in Qdrant, nodes in Neo4j) | `haystack_integrations.components.retrievers.neo4j` | `qdrant` | Available |
 | `Neo4jDocumentStore`, `Neo4jEmbeddingRetriever`, `Neo4jDynamicDocumentRetriever` | `haystack_integrations.document_stores.neo4j`, `...components.retrievers.neo4j` | none (core) | Available, ported from the community [`neo4j-haystack`](https://github.com/prosto/neo4j-haystack) |
 | `Neo4jQueryReader`, `Neo4jQueryWriter` (any Cypher) | `haystack_integrations.components.connectors.neo4j` | none (core) | Available, ported from the community `neo4j-haystack` |
 | `Neo4jMemoryStore`, `Neo4jMemoryRetriever`, `Neo4jMemoryWriter` (agent memory) | `haystack_integrations.memory_stores.neo4j`, `...components.retrievers.neo4j`, `...components.writers.neo4j` | `memory` | Available, built on [`neo4j-agent-memory`](https://pypi.org/project/neo4j-agent-memory/) |
@@ -24,7 +23,6 @@ back with Haystack's default settings.
 ```bash
 pip install haystack-neo4j                   # core: haystack-ai + the neo4j driver
 pip install "haystack-neo4j[graphrag]"       # + neo4j-graphrag, for Neo4jGraphRAGRetriever
-pip install "haystack-neo4j[qdrant]"         # + neo4j-graphrag and qdrant-client, for Neo4jQdrantRetriever
 pip install "haystack-neo4j[memory]"         # + neo4j-agent-memory, for the agent memory components
 pip install "haystack-neo4j[memory-gliner]"  # memory, plus local GLiNER entity extraction
 pip install "haystack-neo4j[all]"            # every optional feature
@@ -141,39 +139,6 @@ tool = ComponentTool(
 Pipelines that contain the retriever save to YAML (`pipeline.dumps()`) and load back with `Pipeline.loads()`.
 No extra configuration is needed, because the component is under the `haystack_integrations` namespace. The
 YAML contains only env-var names for credentials.
-
-## Qdrant + Neo4j retriever
-
-`Neo4jQdrantRetriever` searches a **Qdrant** collection and returns the matching **Neo4j** nodes, optionally with
-graph context from a `retrieval_query`. Use it when your embeddings live in Qdrant and your knowledge graph in Neo4j.
-It wraps neo4j-graphrag's
-[`QdrantNeo4jRetriever`](https://github.com/neo4j/neo4j-graphrag-python).
-
-```python
-from haystack_integrations.components.embedders.sentence_transformers import SentenceTransformersTextEmbedder
-from haystack_integrations.components.retrievers.neo4j import Neo4jQdrantRetriever
-
-retriever = Neo4jQdrantRetriever(
-    url="bolt://localhost:7687",          # Neo4j; credentials from NEO4J_USERNAME / NEO4J_PASSWORD
-    qdrant_url="http://localhost:6333",   # or qdrant_path="..." for local Qdrant; API key from QDRANT_API_KEY
-    collection_name="chunks",
-    id_property_external="neo4j_id",      # payload field in Qdrant that holds the node id
-    id_property_neo4j="id",               # node property in Neo4j it matches
-    node_label="Chunk",
-    retrieval_query="""
-        MATCH (node)<-[:HAS_CHUNK]-(article:Article)
-        RETURN node.text AS text, article.title AS title, score
-    """,
-    text_embedder=SentenceTransformersTextEmbedder(model="sentence-transformers/all-MiniLM-L6-v2"),
-)
-documents = retriever.run(query="Which companies are investing in AI?")["documents"]
-```
-
-- The score is Qdrant's. Qdrant matches whose node isn't in Neo4j are left out.
-- Without `retrieval_query`, each Document holds the node's properties (vectors dropped); `text_field` picks the
-  content. `return_properties` limits which properties come back.
-- `run()` takes `query` (embedded with `text_embedder`) or `query_embedding`, and `top_k`.
-- It saves to YAML like the other components; Secrets are stored as env-var names only.
 
 ## Document store and Cypher components
 
@@ -532,7 +497,7 @@ ruff check . && ruff format --check .        # lint and formatting (ruff format 
 ```
 
 Examples: one notebook per use case, listed in [`examples/README.md`](examples/README.md): the document store,
-the Cypher components, the GraphRAG retriever, the Qdrant retriever and agent memory.
+the Cypher components, the GraphRAG retriever and agent memory.
 
 ## License
 
