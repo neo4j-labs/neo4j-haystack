@@ -1,9 +1,11 @@
 # Examples
 
-One notebook per use case. Pick the one for the component you need; each runs on its own.
+Start with the tour notebook for a quick look at everything, then open the notebook for the component you
+need. Each runs on its own.
 
 | Notebook | Components | Use it when |
 | --- | --- | --- |
+| **[all_components.ipynb](all_components.ipynb)** | All of the below, one example each | **Start here**: a short tour of every component in one notebook |
 | [document_store.ipynb](document_store.ipynb) | `Neo4jDocumentStore`, `Neo4jEmbeddingRetriever` | You want Neo4j as a Haystack document store: index files, filter, retrieve, RAG |
 | [cypher_components.ipynb](cypher_components.ipynb) | `Neo4jQueryWriter`, `Neo4jDynamicDocumentRetriever`, `Neo4jQueryReader` | You want your own graph and Cypher: parent/child RAG, graph facts per result, Text2Cypher |
 | [graphrag_retriever.ipynb](graphrag_retriever.ipynb) | `Neo4jGraphRAGRetriever` | You already have a graph with vector / full-text indexes (vector, hybrid, graph traversal, agent tools) |
@@ -32,7 +34,8 @@ One notebook per use case. Pick the one for the component you need; each runs on
 - Each notebook installs what it needs in its first cell. The embedding model is
   `sentence-transformers/all-MiniLM-L6-v2`, downloaded on first use.
 
-The notebooks write example data under their own labels (`DuneChunk`, `DuneParent` / `DuneChild`) and clean only
+The notebooks write example data under their own labels (`TourDoc` / `TourCompany`, `DuneChunk`, `DuneParent` /
+`DuneChild`) and clean only
 those up. Still, run them against a database you can experiment with, not production data. Downloaded text goes to
 `data/` (git-ignored).
 

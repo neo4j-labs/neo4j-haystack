@@ -496,8 +496,9 @@ pip install -e ".[lint]"
 ruff check . && ruff format --check .        # lint and formatting (ruff format . to fix)
 ```
 
-Examples: one notebook per use case, listed in [`examples/README.md`](examples/README.md): the document store,
-the Cypher components, the GraphRAG retriever and agent memory.
+Examples, listed in [`examples/README.md`](examples/README.md): start with
+[`examples/all_components.ipynb`](examples/all_components.ipynb), a short tour of every component, then one notebook
+per use case: the document store, the Cypher components, the GraphRAG retriever and agent memory.
 
 ## License
 
