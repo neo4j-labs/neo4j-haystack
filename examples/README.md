@@ -11,8 +11,9 @@ One notebook per use case. Pick the one for the component you need; each runs on
 
 ## Before you start
 
-- **Neo4j 5.13 or later.** A local one: `docker run -d -p 7474:7474 -p 7687:7687 -e NEO4J_AUTH=neo4j/password neo4j:5-community`
-  (Neo4j Browser at http://localhost:7474). `graphrag_retriever.ipynb` uses the public demo database instead.
+- **Neo4j 5.13 or later.** A local one: `docker run -d -p 7474:7474 -p 7687:7687 -e NEO4J_AUTH=neo4j/<your-password> neo4j:5-community`
+  (Neo4j Browser at http://localhost:7474). `graphrag_retriever.ipynb` uses the public, read-only demo database
+  instead: `neo4j+s://demo.neo4jlabs.com`, database `companies` (both set in the notebook).
 - **Credentials in a `.env` file** in this folder, read by every notebook:
 
   ```
@@ -21,10 +22,15 @@ One notebook per use case. Pick the one for the component you need; each runs on
   NEO4J_PASSWORD=...
   NEO4J_DATABASE=neo4j       # optional
   OPENAI_API_KEY=...         # for the RAG / agent sections
+  DEMO_NEO4J_USERNAME=...    # graphrag_retriever.ipynb: the demo database (database `companies`)
+  DEMO_NEO4J_PASSWORD=...
   ```
 
-- Each notebook installs what it needs from this clone in its first cell (`%pip install -e ..`). The embedding model
-  is `sentence-transformers/all-MiniLM-L6-v2`, downloaded on first use.
+  Notebooks never contain credentials: they read them from `.env` or ask for them. Install cells use the PyPI
+  package; from a clone, use the commented `pip install -e ..` line instead.
+
+- Each notebook installs what it needs in its first cell. The embedding model is
+  `sentence-transformers/all-MiniLM-L6-v2`, downloaded on first use.
 
 The notebooks write example data under their own labels (`DuneChunk`, `DuneParent` / `DuneChild`) and clean only
 those up. Still, run them against a database you can experiment with, not production data. Downloaded text goes to
